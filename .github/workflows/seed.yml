@@ -1,0 +1,43 @@
+
+name: Seed test resources
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+cache-mode: write
+
+jobs:
+  seed:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Create harmless test data
+        run: |
+          mkdir -p trust-test-cache
+          echo "harmless-cache-marker-v1" > trust-test-cache/marker.txt
+          echo "harmless-package-marker-v1" > package-marker.txt
+
+      - name: Save test cache
+        uses: actions/cache/save@v4
+        with:
+          path: trust-test-cache
+          key: trust-test-v1
+
+      - name: Install ORAS
+        uses: oras-project/setup-oras@v1
+
+      - name: Publish dummy OCI artifact
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" |
+            oras login ghcr.io \
+              --username "${{ github.actor }}" \
+              --password-stdin
+
+          oras push ghcr.io/kitsnet/actions-trust-test:canary \
+            --artifact-type application/vnd.trust-test.v1 \
+            package-marker.txt:text/plain
