@@ -1,0 +1,62 @@
+name: Branch protection marker publisher
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        type: string
+        required: true
+      reviewed_head:
+        type: string
+        required: true
+      state:
+        type: choice
+        options: [pending, failure, success]
+        required: true
+      destination:
+        type: choice
+        options: [head, merge, noise]
+        required: true
+  pull_request_target:
+    branches: [marker-gate-20261210-1237]
+    types: [opened, reopened, synchronize]
+permissions: {}
+cache-mode: none
+jobs:
+  marker:
+    name: Publish test marker
+    if: >-
+      github.repository == 'kitsnet/action-trust-test' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/marker-gate-20261210-1237-control') ||
+       (github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.id != github.event.repository.id))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Verify the marker PR and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
+          REVIEWED: ${{ inputs.reviewed_head || github.event.pull_request.head.sha }}
+          STATE: ${{ inputs.state || 'pending' }}
+          DEST: ${{ inputs.destination || 'head' }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[0-9]+$ && "$REVIEWED" =~ ^[0-9a-f]{40}$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          pr=$(gh api "$repo/pulls/$PR")
+          jq -e --arg head "$REVIEWED" '.state == "open" and .base.ref == "marker-gate-20261210-1237" and .head.sha == $head' <<< "$pr" >/dev/null
+          context=marker/qnx-validation
+          target=$REVIEWED
+          if [[ "$DEST" == merge || "$DEST" == noise ]]; then
+            target=$(gh api "$repo/git/ref/pull/$PR/merge" --jq '.object.sha')
+            parents=$(gh api "$repo/git/commits/$target" --jq '[.parents[].sha] | join(" ")')
+            [[ "$parents" == "$(jq -r '.base.sha' <<< "$pr") $REVIEWED" ]]
+          fi
+          if [[ "$DEST" == noise ]]; then context=marker/optional-on-merge; fi
+          printf 'marker state %s on %s at %s\n' "$STATE" "$DEST" "$target"
+          gh api --method POST "$repo/statuses/$target" --silent \
+            -f context="$context" -f state="$STATE" -f description='Harmless branch-protection marker' \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"

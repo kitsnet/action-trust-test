@@ -1,0 +1,20 @@
+name: Branch protection marker native CI
+on:
+  pull_request:
+    branches: [marker-gate-20261210-1237]
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions: {}
+cache-mode: none
+jobs:
+  marker:
+    name: Marker native Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Record synthetic event SHA
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.head_ref }}
+        run: |
+          printf 'event merge %s, PR head %s\n' "$GITHUB_SHA" "$PR_HEAD"
+          [[ "$PR_BRANCH" != *-nativefail ]]
